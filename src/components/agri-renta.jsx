@@ -1,4 +1,4 @@
-import { useState, createContext, useContext } from 'react';
+import { useEffect, useState, createContext, useContext } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -87,6 +88,54 @@ const EQUIPMENT = [
   },
 ];
 
+const OWNER_INITIAL_LISTINGS = [
+  {
+    ...EQUIPMENT[0],
+    id: 'owner-1',
+    owner: 'Dennis Sumogod',
+    location: 'Consuelo, Bunawan, Agusan del Sur',
+    status: 'Approved',
+    visible: true,
+    unavailableDates: [],
+  },
+  {
+    ...EQUIPMENT[1],
+    id: 'owner-2',
+    owner: 'Dennis Sumogod',
+    location: 'Poblacion, Bunawan, Agusan del Sur',
+    status: 'Approved',
+    visible: true,
+    unavailableDates: [],
+  },
+];
+
+const OWNER_INITIAL_REQUESTS = [
+  {
+    id: 'owner-booking-1',
+    code: 'AR-2026-2176015',
+    customer: 'Maria Santos',
+    equipmentId: 'owner-1',
+    days: 2,
+    total: 3000,
+    status: 'Pending',
+    dateRange: 'Nov 20, 2026 – Nov 22, 2026',
+    paymentMethod: 'Cash on Delivery (COD)',
+    paymentStatus: 'Pending',
+  },
+  {
+    id: 'owner-booking-2',
+    code: 'AR-2026-4325394',
+    customer: 'Jose Dela Cruz',
+    equipmentId: 'owner-2',
+    days: 1,
+    total: 800,
+    status: 'Approved',
+    dateRange: 'Nov 24, 2026 – Nov 25, 2026',
+    paymentMethod: 'Cash on Delivery (COD)',
+    paymentStatus: 'Pending',
+  },
+];
+
 const CATEGORIES = [
   { id: '1', name: 'Tractors', image: require('@/assets/images/tractor.png') },
   { id: '2', name: 'Harvesters', image: require('@/assets/images/harvester.png') },
@@ -100,6 +149,7 @@ const FILTERS = ['All', 'Tractors', 'Harvesters', 'Tillers', 'Others'];
 --------------------------------------------------------- */
 const AppContext = createContext(null);
 const useApp = () => useContext(AppContext);
+export const useAgriRenta = useApp;
 
 const fmt = (d) =>
   d.toLocaleDateString('en-US', {
@@ -107,6 +157,12 @@ const fmt = (d) =>
     day: 'numeric',
     year: 'numeric',
   });
+
+const createLocalId = (prefix) =>
+  prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+const createBookingCode = () =>
+  'AR-' + new Date().getFullYear() + '-' + Date.now().toString().slice(-6);
 
 export function AppProvider({ children }) {
   const [bookings, setBookings] = useState([
@@ -145,14 +201,146 @@ export function AppProvider({ children }) {
       read: false,
     },
   ]);
+  const [favorites, setFavorites] = useState([]);
+  const [weather, setWeather] = useState(null);
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherError, setWeatherError] = useState('');
+  const [ownerListings, setOwnerListings] = useState(OWNER_INITIAL_LISTINGS);
+  const [ownerRequests, setOwnerRequests] = useState(OWNER_INITIAL_REQUESTS);
+  const [ownerNotifications, setOwnerNotifications] = useState([
+    {
+      id: 'owner-notification-1',
+      title: 'New rental request',
+      body: 'Maria Santos requested your Kubota Tractor.',
+      time: '11/18/2026, 8:00 AM',
+      read: false,
+    },
+  ]);
+  const [ownerMessages, setOwnerMessages] = useState([]);
+  const [ownerProfile, setOwnerProfile] = useState({
+    name: 'Dennis Sumogod',
+    email: 'dennis.sumogod@example.com',
+    phone: '',
+    address: 'Bunawan, Agusan del Sur',
+  });
+  const [ownerStorageReady, setOwnerStorageReady] = useState(false);
+  const [ownerStorageError, setOwnerStorageError] = useState('');
+
+  useEffect(() => {
+    const restore = async () => {
+      try {
+        const saved = await AsyncStorage.multiGet([
+          '@agrirenta/bookings',
+          '@agrirenta/notifications',
+          '@agrirenta/favorites',
+        ]);
+        const values = Object.fromEntries(saved);
+        if (values['@agrirenta/bookings']) {
+          setBookings(JSON.parse(values['@agrirenta/bookings']));
+        }
+        if (values['@agrirenta/notifications']) {
+          setNotifications(JSON.parse(values['@agrirenta/notifications']));
+        }
+        if (values['@agrirenta/favorites']) {
+          setFavorites(JSON.parse(values['@agrirenta/favorites']));
+        }
+      } catch {
+        setWeatherError('Saved data could not be loaded.');
+      }
+    };
+    restore();
+  }, []);
+
+  useEffect(() => {
+    AsyncStorage.setItem('@agrirenta/bookings', JSON.stringify(bookings)).catch(() => {});
+  }, [bookings]);
+
+  useEffect(() => {
+    AsyncStorage.setItem('@agrirenta/notifications', JSON.stringify(notifications)).catch(() => {});
+  }, [notifications]);
+
+  useEffect(() => {
+    AsyncStorage.setItem('@agrirenta/favorites', JSON.stringify(favorites)).catch(() => {});
+  }, [favorites]);
+
+  const refreshWeather = async () => {
+    setWeatherLoading(true);
+    setWeatherError('');
+    try {
+      const response = await fetch(
+        'https://api.open-meteo.com/v1/forecast?latitude=8.18&longitude=125.61&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FManila'
+      );
+      if (!response.ok) throw new Error('Weather service unavailable');
+      const data = await response.json();
+      setWeather(data);
+    } catch (error) {
+      setWeatherError(error.message || 'Unable to load weather');
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(refreshWeather, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    const restoreOwnerData = async () => {
+      try {
+        const saved = await AsyncStorage.getItem('@agrirenta/owner-data');
+        if (saved) {
+          const data = JSON.parse(saved);
+          if (Array.isArray(data.listings)) setOwnerListings(data.listings);
+          if (Array.isArray(data.requests)) setOwnerRequests(data.requests);
+          if (Array.isArray(data.notifications)) {
+            setOwnerNotifications(data.notifications);
+          }
+          if (Array.isArray(data.messages)) setOwnerMessages(data.messages);
+          if (data.profile && typeof data.profile === 'object') {
+            setOwnerProfile((previous) => ({ ...previous, ...data.profile }));
+          }
+        }
+      } catch {
+        setOwnerStorageError('Hindi mabasa ang naka-save na owner data.');
+      } finally {
+        setOwnerStorageReady(true);
+      }
+    };
+    restoreOwnerData();
+  }, []);
+
+  useEffect(() => {
+    if (!ownerStorageReady) return;
+    AsyncStorage.setItem(
+      '@agrirenta/owner-data',
+      JSON.stringify({
+        listings: ownerListings,
+        requests: ownerRequests,
+        notifications: ownerNotifications,
+        messages: ownerMessages,
+        profile: ownerProfile,
+      })
+    ).then(
+      () => setOwnerStorageError(''),
+      () => setOwnerStorageError('Hindi ma-save ang owner data sa device.')
+    );
+  }, [
+    ownerListings,
+    ownerRequests,
+    ownerNotifications,
+    ownerMessages,
+    ownerProfile,
+    ownerStorageReady,
+  ]);
 
   const addBooking = (equipment, days) => {
     const start = new Date();
     const end = new Date();
     end.setDate(end.getDate() + days);
-    const code = 'AR-2026-' + Math.floor(1000 + Math.random() * 9000);
+    const code = createBookingCode();
     const booking = {
-      id: 'b' + Date.now(),
+      id: createLocalId('b'),
       code,
       equipment,
       days,
@@ -161,6 +349,30 @@ export function AppProvider({ children }) {
       dateRange: fmt(start) + ' - ' + fmt(end),
     };
     setBookings((prev) => [booking, ...prev]);
+    const ownerListing = ownerListings.find(
+      (item) =>
+        item.name === equipment.name && equipment.owner === ownerProfile.name
+    );
+    if (ownerListing) {
+      const request = {
+        id: 'owner-' + booking.id,
+        bookingId: booking.id,
+        code,
+        customer: 'Alex Santos',
+        equipmentId: ownerListing.id,
+        days,
+        total: booking.total,
+        status: 'Pending',
+        dateRange: booking.dateRange,
+        paymentMethod: 'Cash on Delivery (COD)',
+        paymentStatus: 'Pending',
+      };
+      setOwnerRequests((previous) => [request, ...previous]);
+      addOwnerNotification(
+        'New rental request',
+        'Alex Santos requested your ' + equipment.name + '.'
+      );
+    }
     setNotifications((prev) => [
       {
         id: 'n' + Date.now(),
@@ -174,9 +386,26 @@ export function AppProvider({ children }) {
     return booking;
   };
 
-  const cancelBooking = (id) =>
+  const cancelBooking = (id) => {
     setBookings((prev) =>
       prev.map((b) => (b.id === id ? { ...b, status: 'Cancelled' } : b))
+    );
+    setOwnerRequests((previous) =>
+      previous.filter((request) => request.bookingId !== id)
+    );
+  };
+  const deleteBooking = (id) => {
+    setBookings((prev) => prev.filter((b) => b.id !== id));
+    setOwnerRequests((previous) =>
+      previous.filter((request) => request.bookingId !== id)
+    );
+  };
+
+  const toggleFavorite = (equipmentId) =>
+    setFavorites((prev) =>
+      prev.includes(equipmentId)
+        ? prev.filter((id) => id !== equipmentId)
+        : [...prev, equipmentId]
     );
 
   const markRead = (id) =>
@@ -184,9 +413,226 @@ export function AppProvider({ children }) {
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
 
+  const addOwnerNotification = (title, body) => {
+    setOwnerNotifications((previous) => [
+      {
+        id: 'owner-notification-' + Date.now(),
+        title,
+        body,
+        time: new Date().toLocaleString(),
+        read: false,
+      },
+      ...previous,
+    ]);
+  };
+
+  const addOwnerListing = (details) => {
+    const categoryImages = {
+      Tractors: require('@/assets/images/tractor.png'),
+      Harvesters: require('@/assets/images/harvester.png'),
+      Tillers: require('@/assets/images/tiller.png'),
+      'Water and spraying': require('@/assets/images/pump.png'),
+      Others: require('@/assets/images/thresher.png'),
+    };
+    const listing = {
+      id: 'owner-' + Date.now(),
+      name: details.name.trim(),
+      category: details.category,
+      owner: ownerProfile.name,
+      price: Number(details.price),
+      rating: 0,
+      available: true,
+      desc: details.desc.trim(),
+      location: details.location.trim(),
+      status: 'Pending review',
+      visible: details.visible,
+      unavailableDates: [],
+      photos: details.photos,
+      orcr: details.orcr,
+      permit: details.permit || null,
+      image: categoryImages[details.category] || categoryImages.Others,
+    };
+    setOwnerListings((previous) => [listing, ...previous]);
+    addOwnerNotification(
+      'Equipment submitted for review',
+      listing.name + ' is saved and waiting for administrator review.'
+    );
+    return listing;
+  };
+
+  const updateOwnerListing = (id, details) => {
+    const listing = ownerListings.find((item) => item.id === id);
+    if (!listing) return false;
+    setOwnerListings((previous) =>
+      previous.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...details,
+              name: details.name.trim(),
+              price: Number(details.price),
+              desc: details.desc.trim(),
+              location: details.location.trim(),
+              photos: details.photos,
+              orcr: details.orcr,
+              permit: details.permit || null,
+              status: 'Pending review',
+            }
+          : item
+      )
+    );
+    addOwnerNotification(
+      'Listing updated',
+      listing.name + ' was updated and sent for review.'
+    );
+    return true;
+  };
+
+  const deleteOwnerListing = (id) => {
+    const listing = ownerListings.find((item) => item.id === id);
+    if (!listing) return false;
+    const hasRental = ownerRequests.some(
+      (request) =>
+        request.equipmentId === id &&
+        ['Pending', 'Approved'].includes(request.status)
+    );
+    if (hasRental) return false;
+    setOwnerListings((previous) => previous.filter((item) => item.id !== id));
+    addOwnerNotification('Listing deleted', listing.name + ' was removed.');
+    return true;
+  };
+
+  const toggleOwnerVisibility = (id) => {
+    const listing = ownerListings.find((item) => item.id === id);
+    if (!listing) return;
+    setOwnerListings((previous) =>
+      previous.map((item) =>
+        item.id === id ? { ...item, visible: !item.visible } : item
+      )
+    );
+  };
+
+  const toggleOwnerUnavailableDate = (id, date) => {
+    setOwnerListings((previous) =>
+      previous.map((item) => {
+        if (item.id !== id) return item;
+        const unavailableDates = item.unavailableDates || [];
+        return {
+          ...item,
+          unavailableDates: unavailableDates.includes(date)
+            ? unavailableDates.filter((entry) => entry !== date)
+            : [...unavailableDates, date],
+        };
+      })
+    );
+  };
+
+  const updateOwnerRequest = (id, status) => {
+    const request = ownerRequests.find((item) => item.id === id);
+    if (!request || request.status !== 'Pending') return false;
+    if (status === 'Declined' && request.paymentMethod === 'GCash') return false;
+    setOwnerRequests((previous) =>
+      previous.map((item) =>
+        item.id === id ? { ...item, status } : item
+      )
+    );
+    if (request.bookingId) {
+      const customerStatus =
+        status === 'Declined' ? 'Cancelled' : status;
+      setBookings((previous) =>
+        previous.map((booking) =>
+          booking.id === request.bookingId
+            ? { ...booking, status: customerStatus }
+            : booking
+        )
+      );
+    }
+    addOwnerNotification(
+      'Rental request ' + status.toLowerCase(),
+      request.code + ' for ' + request.customer + ' is now ' + status.toLowerCase() + '.'
+    );
+    return true;
+  };
+
+  const markOwnerPaymentReceived = (id) => {
+    const request = ownerRequests.find((item) => item.id === id);
+    if (
+      !request ||
+      request.paymentMethod !== 'Cash on Delivery (COD)' ||
+      request.paymentStatus === 'Paid'
+    ) {
+      return false;
+    }
+    setOwnerRequests((previous) =>
+      previous.map((item) =>
+        item.id === id
+          ? { ...item, paymentStatus: 'Paid', paymentVerifiedAt: new Date().toISOString() }
+          : item
+      )
+    );
+    if (request.bookingId) {
+      setBookings((previous) =>
+        previous.map((booking) =>
+          booking.id === request.bookingId
+            ? { ...booking, paymentStatus: 'Paid' }
+            : booking
+        )
+      );
+    }
+    addOwnerNotification('Payment received', request.code + ' payment was recorded.');
+    return true;
+  };
+
+  const sendOwnerMessage = (threadId, text) => {
+    const message = {
+      id: 'owner-message-' + Date.now(),
+      threadId,
+      from: 'owner',
+      text: text.trim(),
+      time: new Date().toISOString(),
+    };
+    setOwnerMessages((previous) => [...previous, message]);
+  };
+
+  const markOwnerNotificationRead = (id) =>
+    setOwnerNotifications((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, read: true } : item))
+    );
+
   return (
     <AppContext.Provider
-      value={{ bookings, notifications, addBooking, cancelBooking, markRead }}>
+      value={{
+        bookings,
+        notifications,
+        favorites,
+        setFavorites,
+        toggleFavorite,
+        weather,
+        weatherLoading,
+        weatherError,
+        refreshWeather,
+        ownerListings,
+        ownerRequests,
+        ownerNotifications,
+        ownerMessages,
+        ownerProfile,
+        ownerStorageReady,
+        ownerStorageError,
+        setOwnerProfile,
+        addOwnerListing,
+        updateOwnerListing,
+        deleteOwnerListing,
+        toggleOwnerVisibility,
+        toggleOwnerUnavailableDate,
+        updateOwnerRequest,
+        markOwnerPaymentReceived,
+        sendOwnerMessage,
+        markOwnerNotificationRead,
+        addBooking,
+        cancelBooking,
+        deleteBooking,
+        markRead,
+      }}>
       {children}
     </AppContext.Provider>
   );
@@ -200,6 +646,8 @@ const TABS = [
   { route: 'Explore', label: 'Explore' },
   { route: 'Bookings', label: 'Bookings' },
   { route: 'Notifications', label: 'Alerts' },
+  { route: 'Messages', label: 'Messages' },
+  { route: 'Profile', label: 'Profile' },
 ];
 
 function BottomBar({ navigation, active }) {
@@ -235,7 +683,7 @@ function BottomBar({ navigation, active }) {
               )}
             </View>
           </Pressable>
-        );
+        ); 
       })}
     </View>
   );
@@ -352,12 +800,13 @@ function Stars({ rating }) {
     </View>
   );
 }
-
+ 
 /* ---------------------------------------------------------
    SCREEN 1: HOME / DASHBOARD
 --------------------------------------------------------- */
 export function HomeScreen({ navigation }) {
   const popular = EQUIPMENT.slice(0, 3);
+  const { weather, weatherLoading, weatherError, refreshWeather } = useApp();
 
   return (
     <GradientScreen navigation={navigation} active="Home">
@@ -378,6 +827,34 @@ export function HomeScreen({ navigation }) {
           style={[styles.neu, styles.searchBox]}>
           <Text style={styles.searchText}>Search equipment or location...</Text>
         </Pressable>
+
+        <View style={[styles.neu, styles.weatherCard]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.weatherLabel}>Bunawan weather</Text>
+            {weatherLoading ? (
+              <Text style={styles.weatherText}>Loading live weather...</Text>
+            ) : weatherError ? (
+              <Text style={styles.weatherError}>{weatherError}</Text>
+            ) : weather?.current ? (
+              <>
+                <Text style={styles.weatherTemp}>
+                  {Math.round(weather.current.temperature_2m)}°C
+                </Text>
+                <Text style={styles.weatherText}>
+                  Rain chance: {weather.daily?.precipitation_probability_max?.[0] ?? 0}%
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.weatherText}>Weather unavailable</Text>
+            )}
+          </View>
+          <Pressable
+            style={styles.weatherButton}
+            disabled={weatherLoading}
+            onPress={refreshWeather}>
+            <Ionicons name="refresh" size={19} color="#2E7D32" />
+          </Pressable>
+        </View>
 
         <Text style={styles.sectionTitleLight}>Browse categories</Text>
         <View style={styles.categoryRow}>
@@ -427,7 +904,10 @@ export function HomeScreen({ navigation }) {
           <EquipmentCard
             key={item.id}
             item={item}
-            // PARAMETER PASSING: whole equipment object goes to Details screen
+
+
+
+// PARAMETER PASSING: whole equipment object goes to Details screen
             onPress={() =>
               navigation.navigate('EquipmentDetails', {
                 equipmentId: item.id,
@@ -435,6 +915,9 @@ export function HomeScreen({ navigation }) {
             }
           />
         ))}
+
+
+        
         <View style={{ height: 20 }} />
       </ScrollView>
     </GradientScreen>
@@ -687,9 +1170,9 @@ export function EquipmentDetailsScreen({ navigation, route }) {
     (item) => item.id === route.params?.equipmentId
   );
   const insets = useSafeAreaInsets();
-  const { notifications } = useApp();
+  const { notifications, favorites, toggleFavorite } = useApp();
   const unread = notifications.filter((n) => !n.read).length;
-  const [favorite, setFavorite] = useState(false);
+  const favorite = favorites.includes(equipment.id);
   const [showCalendar, setShowCalendar] = useState(false);
   if (!equipment) {
     return <InvalidRouteScreen navigation={navigation} />;
@@ -829,7 +1312,7 @@ export function EquipmentDetailsScreen({ navigation, route }) {
           <View style={{ flexDirection: 'row' }}>
             <Pressable
               style={[styles.roundBtn, { marginRight: 10 }]}
-              onPress={() => setFavorite(!favorite)}>
+              onPress={() => toggleFavorite(equipment.id)}>
               <Ionicons
                 name={favorite ? 'heart' : 'heart-outline'}
                 size={22}
@@ -1149,7 +1632,7 @@ export function BookingsScreen({ navigation }) {
    SCREEN 6: BOOKING DETAILS (receives params)
 --------------------------------------------------------- */
 export function BookingDetailsScreen({ navigation, route }) {
-  const { bookings, cancelBooking } = useApp();
+  const { bookings, cancelBooking, deleteBooking } = useApp();
   const passed = bookings.find((b) => b.id === route.params?.bookingId);
   if (!passed) {
     return <InvalidRouteScreen navigation={navigation} />;
@@ -1194,6 +1677,15 @@ export function BookingDetailsScreen({ navigation, route }) {
             onPress={() => cancelBooking(booking.id)}
           />
         )}
+        <View style={{ height: 12 }} />
+        <PrimaryButton
+          title="Delete Booking"
+          danger
+          onPress={() => {
+            deleteBooking(booking.id);
+            navigation.goBack();
+          }}
+        />
         <View style={{ height: 12 }} />
         <PrimaryButton
           title="Back to My Bookings"
@@ -1242,6 +1734,100 @@ export function NotificationsScreen({ navigation }) {
           </Pressable>
         ))}
         <View style={{ height: 20 }} />
+      </ScrollView>
+    </GradientScreen>
+  );
+}
+
+export function MessagesScreen({ navigation }) {
+  const owners = [
+    { name: "Juan's Farm Equipment", role: 'Equipment Owner' },
+    { name: "Mila's Harvest Services", role: 'Equipment Owner' },
+    { name: 'Bunawan Farm Tools', role: 'Equipment Owner' },
+    { name: 'Administrator support', role: 'AgriRenta Support' },
+  ];
+
+  return (
+    <GradientScreen navigation={navigation} active="Messages">
+      <ScrollView style={styles.screen} showsVerticalScrollIndicator={false}>
+        <Text style={styles.pageTitle}>Messages</Text>
+        <Text style={styles.pageSub}>
+          Contact the equipment owner or AgriRenta administrator.
+        </Text>
+        <View style={[styles.neu, { padding: 12 }]}>
+          <TextInput
+            placeholder="Search by name..."
+            placeholderTextColor="#6B7F6C"
+            style={[styles.neu, styles.messageSearch]}
+          />
+          <Text style={styles.messageSection}>Equipment owners</Text>
+          {owners.map((owner, index) => (
+            <Pressable
+              key={owner.name}
+              style={styles.messageRow}
+              onPress={() =>
+                navigation.navigate('Chat', {
+                  owner: owner.name,
+                  equipmentId: EQUIPMENT[index % EQUIPMENT.length].id,
+                })
+              }>
+              <View style={styles.ownerAvatar}>
+                <Text style={styles.ownerAvatarText}>{owner.name.charAt(0)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.ownerName}>{owner.name}</Text>
+                <Text style={styles.equipOwner}>{owner.role}</Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      </ScrollView>
+    </GradientScreen>
+  );
+}
+
+export function ProfileScreen({ navigation }) {
+  const menu = [
+    ['Personal information', 'Update your details'],
+    ['Verification center', 'Check your steps'],
+    ['Notifications', 'Unread account and rental updates'],
+    ['Messages', 'Equipment owner and support chats'],
+  ];
+
+  return (
+    <GradientScreen navigation={navigation} active="Profile">
+      <ScrollView style={styles.screen} showsVerticalScrollIndicator={false}>
+        <Text style={styles.pageTitle}>My account</Text>
+        <Text style={styles.pageSub}>
+          Manage your account details and preferences.
+        </Text>
+        <View style={[styles.neu, styles.profileCard]}>
+          <View style={styles.profileAvatar}>
+            <Text style={styles.profileAvatarText}>A</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.profileRole}>CUSTOMER</Text>
+            <Text style={styles.profileName}>Alex Santos</Text>
+            <Text style={styles.equipOwner}>alex.santos@example.com</Text>
+            <Text style={styles.profileVerified}>✓ ID VERIFIED</Text>
+          </View>
+        </View>
+        <Text style={styles.profileSection}>Account</Text>
+        {menu.map(([title, subtitle]) => (
+          <Pressable
+            key={title}
+            style={[styles.neu, styles.profileMenu]}
+            onPress={() => {
+              if (title === 'Notifications') navigation.navigate('Notifications');
+              if (title === 'Messages') navigation.navigate('Messages');
+            }}>
+            <View>
+              <Text style={styles.ownerName}>{title}</Text>
+              <Text style={styles.equipOwner}>{subtitle}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color="#1F3D24" />
+          </Pressable>
+        ))}
       </ScrollView>
     </GradientScreen>
   );

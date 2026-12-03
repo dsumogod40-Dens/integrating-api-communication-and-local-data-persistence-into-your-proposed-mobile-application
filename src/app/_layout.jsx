@@ -27,6 +27,17 @@ export default function RootLayout() {
           name="BookingDetails"
           options={{ title: 'Booking Details' }}
         />
+        <Stack.Screen name="Messages" options={{ headerShown: false }} />
+        <Stack.Screen name="Profile" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerDashboard" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerListings" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerEquipment" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerAvailability" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerNotifications" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerMessages" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerConversation" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerProfile" options={{ headerShown: false }} />
+        <Stack.Screen name="OwnerCommission" options={{ headerShown: false }} />
       </Stack>
     </AppProvider>
   );
